@@ -1,0 +1,16 @@
+# Local reference files and third-party packages
+/reference/
+/upstream/*
+!/upstream/source.json
+
+# Development output and local settings
+/node_modules/
+/dist/
+/build/
+/coverage/
+.env
+.env.*
+!.env.example
+*.log
+.DS_Store
+Thumbs.db
