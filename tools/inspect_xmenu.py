@@ -44,9 +44,10 @@ def materials(data, textures):
     result = []
     for p in struct.unpack_from(f"<{count}I", data, 12):
         flags = struct.unpack_from("<I", data, p + 28)[0]
-        if flags not in (0, 0x15, 0x815):
-            raise ValueError("Unsupported X-menu material")
-        mat = {"name": string(data, p), "flags": flags}
+        # Only the shared color and first texture transform of these samples.
+        if flags not in (0, 0x15, 0x415, 0x815, 0x800D5):
+            raise ValueError("Unsupported sample material")
+        mat = {"name": string(data, p), "flags": flags, "rgba40": data[p+40:p+44].hex()}
         if flags:
             idx, mode_u, mode_v, *srt = struct.unpack_from("<HBB5f", data, p + 44)
             mat.update(texture=textures[idx], sample_bytes=[mode_u, mode_v], srt=srt)
@@ -57,10 +58,15 @@ def materials(data, textures):
 def read_layout(number, message=False):
     folder = LAYOUT.parent / "xmenu_rotom_00" if message else LAYOUT
     path = folder / (number + ".bflyt")
+    return read_file(path, None if message else LAYOUT.parent / "xmenu_top_00" / path.name)
+
+
+def read_file(path, common_path=None):
+    number = path.stem
     blob = path.read_bytes()
-    common = None if message else (LAYOUT.parent / "xmenu_top_00" / path.name).read_bytes()
+    common = None if common_path is None else common_path.read_bytes()
     nodes, stack, groups, strings, sections = [], [], {}, [], {}
-    report = dict(file=number, sha256=hashlib.sha256(blob).hexdigest(), same_as_common=None if message else blob == common,
+    report = dict(file=number, sha256=hashlib.sha256(blob).hexdigest(), same_as_common=None if common is None else blob == common,
                   nodes=nodes, groups=groups, metadata_strings=strings, sections=sections)
     for tag, offset, d in read_sections(blob):
         sections[tag] = sections.get(tag, 0) + 1
@@ -82,7 +88,7 @@ def read_layout(number, message=False):
             values = [v.decode() for v in re.findall(rb"[A-Za-z][A-Za-z0-9_]{1,}\x00", d[8:])]
             if values:
                 strings.append((hex(offset), tag, [v.rstrip("\0") for v in values]))
-        elif tag in ("pan1", "pic1", "txt1", "wnd1", "prt1", "ali1"):
+        elif tag in ("pan1", "pic1", "txt1", "wnd1", "prt1", "ali1", "bnd1"):
             x, y, z, rx, ry, rz, sx, sy, w, h = struct.unpack_from("<10f", d, 44)
             node = dict(name=string(d, 12), tag=tag, offset=hex(offset), parents=stack.copy(),
                         flags=d[8], anchor=hex(d[9]), alpha=d[10], xy=[x, y], z=z,
@@ -93,6 +99,15 @@ def read_layout(number, message=False):
                 # These samples use a 40-byte override record. Do not infer a numeric filename.
                 overrides = struct.unpack_from("<I", d, 84)[0]
                 node.update(part=string(d, 96 + 40 * overrides), overrides=overrides)
+                for pos in range(96, 96 + 40 * overrides, 40):
+                    flags, _, pic, _, pane = struct.unpack_from("<HHIII", d, pos + 24)
+                    if flags != 0x1000 or not pane:
+                        continue
+                    item = dict(target=string(d, pos), pane_offset=pane,
+                                size=struct.unpack_from("<2f", d, pane + 40))
+                    if pic and d[pic:pic+4] == b"pic1":
+                        item.update(pic_offset=pic, material=struct.unpack_from("<H", d, pic + 100)[0])
+                    node.setdefault("size_overrides", []).append(item)
             elif tag == "pic1":
                 idx = struct.unpack_from("<H", d, 100)[0]
                 node.update(rgba=[d[k:k+4].hex() for k in range(84, 100, 4)],
