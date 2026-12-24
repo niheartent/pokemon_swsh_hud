@@ -65,10 +65,10 @@ python -X utf8 tools/audit_resources.py --details
 | 队伍 `pokelist/pokelist_top_00_sch` | 0000 首页，0015 按钮，0027 按键，0044 光标 | 11 / 32 / 28 | 队伍-主界面.png |
 | 设置 `option/option_top_00_sch` | 0014 主体，0011 按键，0017 滑条，0025 选项 | 5 / 20 / 19 | 设置.png |
 | 背包 `bag/bag_top_00_sch` | 0064 主体，0065 分类，0067 列表项候选 | 13 / 30 / 26 | 背包-进入界面.png |
-| 图鉴首页 `pokedex/pokedex_top_sch` | 0047 主体 | 8 / 23 / 18 | 图鉴-选中精灵.png |
+| 图鉴首页 `pokedex/pokedex_top_sch` | 0047 主体 | 8 / 23 / 18 | 暂无总览截图 |
 | 图鉴背景 `pokedex/pokedex_bg` | 0004 背景和水印 | 1 / 3 / 3 | 对比图鉴两张截图 |
-| 图鉴列表 `pokedex/pokedex_list` | 0004 列表及滚动区域 | 3 / 10 / 9 | 图鉴-选中精灵.png |
-| 图鉴详情 `pokedex/pokedex_details` | 0001 详情 | 5 / 11 / 10 | 图鉴-精灵.png |
+| 图鉴列表 `pokedex/pokedex_list` | 0004 列表及滚动区域 | 3 / 10 / 9 | 图鉴-精灵.png |
+| 图鉴详情 `pokedex/pokedex_details` | 0001 详情 | 5 / 11 / 10 | 图鉴-选中精灵.png |
 
 查纹理时可分别搜索 `xmenu_button_bg_00^s`、`bg_list_status^s`、`bg_option^s`、`bag_logo_00^s` 和 `pokedex_bgicon_00^s`。同名纹理可能存在多个路径，以布局和纹理名共同定位。
 
