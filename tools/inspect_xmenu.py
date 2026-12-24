@@ -44,13 +44,20 @@ def materials(data, textures):
     result = []
     for p in struct.unpack_from(f"<{count}I", data, 12):
         flags = struct.unpack_from("<I", data, p + 28)[0]
-        # Only the shared color and first texture transform of these samples.
-        if flags not in (0, 0x15, 0x415, 0x815, 0x800D5):
+        # The option slider has two texture references before its two transforms.
+        if flags not in (0, 0x15, 0x6A, 0x415, 0x815, 0x800D5):
             raise ValueError("Unsupported sample material")
         mat = {"name": string(data, p), "flags": flags, "rgba40": data[p+40:p+44].hex()}
         if flags:
-            idx, mode_u, mode_v, *srt = struct.unpack_from("<HBB5f", data, p + 44)
-            mat.update(texture=textures[idx], sample_bytes=[mode_u, mode_v], srt=srt)
+            layers = 2 if flags == 0x6A else 1
+            maps = []
+            for i in range(layers):
+                idx, mode_u, mode_v = struct.unpack_from("<HBB", data, p + 44 + 4*i)
+                srt = struct.unpack_from("<5f", data, p + 44 + 4*layers + 20*i)
+                maps.append(dict(texture=textures[idx], sample_bytes=[mode_u, mode_v], srt=list(srt)))
+            mat.update(maps[0])
+            if layers > 1:
+                mat["maps"] = maps
         result.append(mat)
     return result
 
@@ -85,10 +92,18 @@ def read_file(path, common_path=None):
             count = struct.unpack_from("<H", d, 42)[0]
             groups[string(d, 8)] = [string(d, 44 + 24 * i) for i in range(count)]
         elif tag in ("cnt1", "usd1"):
+            if tag == "usd1":
+                # Offsets are relative to each 12-byte descriptor, not the section.
+                for i in range(struct.unpack_from("<H", d, 8)[0]):
+                    pos = 12 + 12*i
+                    key, value, count, kind = struct.unpack_from("<IIHB", d, pos)
+                    if kind == 1 and count == 1:
+                        owner = nodes[-1] if nodes else report
+                        owner.setdefault("user_ints", {})[string(d, pos+key)] = struct.unpack_from("<i", d, pos+value)[0]
             values = [v.decode() for v in re.findall(rb"[A-Za-z][A-Za-z0-9_]{1,}\x00", d[8:])]
             if values:
                 strings.append((hex(offset), tag, [v.rstrip("\0") for v in values]))
-        elif tag in ("pan1", "pic1", "txt1", "wnd1", "prt1", "ali1", "bnd1"):
+        elif tag in ("pan1", "pic1", "txt1", "wnd1", "prt1", "ali1", "bnd1", "scr1"):
             x, y, z, rx, ry, rz, sx, sy, w, h = struct.unpack_from("<10f", d, 44)
             node = dict(name=string(d, 12), tag=tag, offset=hex(offset), parents=stack.copy(),
                         flags=d[8], anchor=hex(d[9]), alpha=d[10], xy=[x, y], z=z,
@@ -117,6 +132,7 @@ def read_file(path, common_path=None):
                 idx, font = struct.unpack_from("<HH", d, 88)
                 start = struct.unpack_from("<I", d, 100)[0]
                 node.update(material=idx, font=report["fnl1"][font],
+                            text_rgba=[d[104:108].hex(), d[108:112].hex()],
                             size_fields=struct.unpack_from("<2f", d, 112),
                             text=d[start:].decode("utf-16-le").split("\0")[0])
             elif tag == "wnd1":
