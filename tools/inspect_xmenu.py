@@ -1,0 +1,212 @@
+"""Read the four local simplified-Chinese X-menu samples. No renderer or file writes."""
+import argparse
+import hashlib
+import json
+import math
+import re
+import struct
+from pathlib import Path
+
+REFERENCE = Path(__file__).resolve().parents[1] / "reference"
+FOLDER = Path("xmenu/xmenu_top_00_sch")
+LAYOUT = REFERENCE / "ui_assets/layouts" / FOLDER
+IMAGES = REFERENCE / "ui_assets/ui" / FOLDER
+FILES = ("0024", "0000", "0006", "0016")
+
+
+def string(data, offset=0):
+    return data[offset:].split(b"\0", 1)[0].decode("ascii")
+
+
+def read_sections(data):
+    if data[:6] != b"FLYT\xff\xfe":
+        raise ValueError("Expected little-endian FLYT")
+    pos, version, size, count = struct.unpack_from("<HIIH", data, 6)
+    if version != 0x09000000 or size != len(data) or pos != 20:
+        raise ValueError("Unexpected sample header")
+    for _ in range(count):
+        tag, length = struct.unpack_from("<4sI", data, pos)
+        if length < 8 or pos + length > size:
+            raise ValueError(f"Section outside file at {pos}")
+        yield tag.decode("ascii"), pos, data[pos:pos + length]
+        pos += length
+    if pos != size:
+        raise ValueError("Unexpected trailing data")
+
+
+def names(data):
+    count = struct.unpack_from("<H", data, 8)[0]
+    return [string(data, p + 12) for p in struct.unpack_from(f"<{count}I", data, 12)]
+
+
+def materials(data, textures):
+    count = struct.unpack_from("<H", data, 8)[0]
+    result = []
+    for p in struct.unpack_from(f"<{count}I", data, 12):
+        flags = struct.unpack_from("<I", data, p + 28)[0]
+        if flags not in (0, 0x15):
+            raise ValueError("Unsupported X-menu material")
+        mat = {"name": string(data, p), "flags": flags}
+        if flags:
+            idx, mode_u, mode_v, *srt = struct.unpack_from("<HBB5f", data, p + 44)
+            mat.update(texture=textures[idx], sample_bytes=[mode_u, mode_v], srt=srt)
+        result.append(mat)
+    return result
+
+
+def read_layout(number):
+    path = LAYOUT / (number + ".bflyt")
+    blob = path.read_bytes()
+    common = (LAYOUT.parent / "xmenu_top_00" / path.name).read_bytes()
+    nodes, stack, groups, strings, sections = [], [], {}, [], {}
+    report = dict(file=number, sha256=hashlib.sha256(blob).hexdigest(), same_as_common=blob == common,
+                  nodes=nodes, groups=groups, metadata_strings=strings, sections=sections)
+    for tag, offset, d in read_sections(blob):
+        sections[tag] = sections.get(tag, 0) + 1
+        if tag == "lyt1":
+            w, h, pw, ph = struct.unpack_from("<4f", d, 12)
+            report.update(name=string(d, 28), canvas=[w, h], part_size=[pw, ph])
+        elif tag in ("txl1", "fnl1"):
+            report[tag] = names(d)
+        elif tag == "mat1":
+            report[tag] = materials(d, report["txl1"])
+        elif tag == "pas1":
+            stack.append(nodes[-1]["name"])
+        elif tag == "pae1":
+            stack.pop()
+        elif tag == "grp1":
+            count = struct.unpack_from("<H", d, 42)[0]
+            groups[string(d, 8)] = [string(d, 44 + 24 * i) for i in range(count)]
+        elif tag in ("cnt1", "usd1"):
+            values = [v.decode() for v in re.findall(rb"[A-Za-z][A-Za-z0-9_]{1,}\x00", d[8:])]
+            if values:
+                strings.append((hex(offset), tag, [v.rstrip("\0") for v in values]))
+        elif tag in ("pan1", "pic1", "txt1", "wnd1", "prt1"):
+            x, y, z, rx, ry, rz, sx, sy, w, h = struct.unpack_from("<10f", d, 44)
+            node = dict(name=string(d, 12), tag=tag, offset=hex(offset), parents=stack.copy(),
+                        flags=d[8], anchor=hex(d[9]), alpha=d[10], xy=[x, y], z=z,
+                        rotation=[rx, ry, rz], scale=[sx, sy], size=[w, h])
+            if tag == "prt1":
+                # These samples use a 40-byte override record. Do not infer a numeric filename.
+                overrides = struct.unpack_from("<I", d, 84)[0]
+                node.update(part=string(d, 96 + 40 * overrides), overrides=overrides)
+            elif tag == "pic1":
+                idx = struct.unpack_from("<H", d, 100)[0]
+                node.update(rgba=[d[k:k+4].hex() for k in range(84, 100, 4)],
+                            material=idx, texture=report["mat1"][idx]["texture"],
+                            uv=struct.unpack_from("<8f", d, 104))
+            elif tag == "txt1":
+                idx, font = struct.unpack_from("<HH", d, 88)
+                start = struct.unpack_from("<I", d, 100)[0]
+                node.update(material=idx, font=report["fnl1"][font],
+                            size_fields=struct.unpack_from("<2f", d, 112),
+                            text=d[start:].decode("utf-16-le").split("\0")[0])
+            elif tag == "wnd1":
+                center, frames = struct.unpack_from("<II", d, 104)
+                edge = struct.unpack_from("<I", d, frames)[0]
+                node.update(center_material=struct.unpack_from("<H", d, center + 16)[0],
+                            edge_material=struct.unpack_from("<H", d, edge)[0])
+            nodes.append(node)
+    if stack:
+        raise ValueError("Unclosed pane hierarchy")
+    return report
+
+
+def print_tree(record):
+    print(record["file"], record["name"], record["canvas"], record["part_size"],
+          "common identical:", record["same_as_common"])
+    for n in record["nodes"]:
+        info = n.get("part", n.get("texture", n.get("font", "")))
+        print(n["offset"], "  " * len(n["parents"]) + n["name"], n["xy"], n["size"],
+              "anchor", n["anchor"], "alpha", n["alpha"], info)
+    print("Groups", record["groups"])
+
+
+def measure(records):
+    """Read-only comparisons for the two known 1920x1080 captures, in native pixels."""
+    import numpy as np
+    from PIL import Image
+
+    def pixels(path):
+        with Image.open(path) as image:
+            return np.asarray(image)
+
+    def spans(mask, gap=1):
+        hits = np.flatnonzero(mask)
+        return [(int(v[0]), int(v[-1]) + 1)
+                for v in np.split(hits, np.where(np.diff(hits) > gap)[0] + 1) if v.size]
+
+    main = {n["name"]: n for n in records[0]["nodes"]}
+    slope = math.radians(-main["N_rot_05"]["rotation"][2])
+    red = [bytes.fromhex(main[f"P_diagonal_0{i}"]["rgba"][0])[:3] for i in (0, 1)]
+    half = [main[f"P_diagonal_0{i}"]["size"][0] / 2 for i in (0, 1)]
+    cursor = pixels(IMAGES / "cursor_black_00^t.png")
+    cy, cx = np.where(cursor[:, :, 3] > 247)
+    ink = cursor[cy, cx, :3].astype(float)
+    yy, xx = np.ogrid[:220, :220]
+    inside = (xx - 109.5)**2 + (yy - 109.5)**2 < 105**2
+    icons = {p.stem.removeprefix("xmenu_button_icon_").removesuffix("_00^s"): pixels(p)[:, :, 0][inside].astype(float)
+             for p in sorted(IMAGES.glob("xmenu_button_icon_*_00^s.png"))}
+    for name in ("主菜单", "主菜单界面"):
+        a = pixels(REFERENCE / "screenshot" / (name + ".png"))[:, :, :3]
+        if a.shape != (1080, 1920, 3):
+            raise ValueError("Measurements require native-size screenshots")
+        print(name, "sample RGB", [bytes(a[y, x]).hex() for x, y in
+                                   [(0, 0), (300, 40), (960, 60), (1919, 700)]])
+        for y in (0, 90, 451, 820):
+            mid = 960 + (539.5 - y) * math.tan(slope)
+            xs = [mid + w / math.cos(slope) for w in (-half[0], -half[1], half[1], half[0])]
+            edges = np.flatnonzero(np.any(a[y, 1:] != a[y, :-1], axis=1)) + 1
+            # Only inspect color transitions of the red planes, not subtle side gradients.
+            edges = [int(i) for i in edges if bytes(a[y, i]) in red or bytes(a[y, i-1]) in red]
+            print("scan", y, "predicted", [round(x, 2) for x in xs if 0 < x < 1920],
+                  "observed", edges)
+        for i in range(10):
+            dx, dy = main[f"L_button_{i:02}"]["xy"]
+            x, y = int(960 + dx), int(540 - dy)
+            tile = a[y-110:y+110, x-110:x+110]
+            label = a[y+129:y+175, x-115:x+115].min(2) > 248
+            if not label.any():
+                print(i, "no white label")
+                continue
+            indices = np.where(label)
+            bounds = [(int(v.min()) + p, int(v.max()) + 1 + p)
+                      for v, p in zip(indices, (y + 129, x - 115))]
+            chroma = np.ptp(tile, axis=2)[inside]
+            scores = [(float(np.corrcoef(chroma, m)[0, 1]), k) for k, m in icons.items()]
+            score, key = max(scores)
+            values, counts = np.unique(tile[inside], axis=0, return_counts=True)
+            dominant = [bytes(values[k]).hex() for k in counts.argsort()[-2:][::-1]]
+            center = a[y-115:y+115, x-4:x+4]
+            hits = (center == np.frombuffer(bytes.fromhex(dominant[0]), dtype=np.uint8)).all(2)
+            rows = np.flatnonzero(hits.sum(1) > 3)
+            diameter = (int(rows[0])+y-115, int(rows[-1])+y-114) if rows.size else None
+            print(i, (x, y), key, round(score, 4), dominant, "label y,x", bounds, "disc y", diameter)
+            if dominant[0] == "000000":
+                err, sx, sy = min((float(np.abs(a[y-62+cy+j, x-62+cx+k]-ink).mean()), k, j)
+                                  for k in range(-150, -64) for j in range(-3, 4))
+                print("cursor center", x + sx, y + sy, "offset", sx, sy, "MAE", round(err, 2))
+        bar_top = int(np.flatnonzero((a[:, 0] == 0).all(axis=1))[0])
+        mask = a[bar_top:].min(2) > 127
+        print("footer", bar_top, "horizontal runs", spans(mask.any(0), 7),
+              "vertical runs", spans(mask.any(1)))
+        for y in (824, 878, 1013, 1014):
+            print("message row", y, spans(a[y].max(1) < 85))
+        print("message text y", [(l+880, r+880) for l, r in
+                                spans((a[880:998, 715:1215].min(2) > 244).any(1))])
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--json", action="store_true", help="Print the full parsed records")
+    modes.add_argument("--measure", action="store_true", help="Compare local PNGs (Pillow and NumPy)")
+    args = parser.parse_args()
+    records = [read_layout(n) for n in FILES]
+    if args.json:
+        print(json.dumps(records, ensure_ascii=False, indent=2))
+    elif args.measure:
+        measure(records)
+    else:
+        for record in records:
+            print_tree(record)
