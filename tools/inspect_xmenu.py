@@ -1,4 +1,4 @@
-"""Read the four local simplified-Chinese X-menu samples. No renderer or file writes."""
+"""Read local X-menu and Rotom message samples. No renderer or file writes."""
 import argparse
 import hashlib
 import json
@@ -44,7 +44,7 @@ def materials(data, textures):
     result = []
     for p in struct.unpack_from(f"<{count}I", data, 12):
         flags = struct.unpack_from("<I", data, p + 28)[0]
-        if flags not in (0, 0x15):
+        if flags not in (0, 0x15, 0x815):
             raise ValueError("Unsupported X-menu material")
         mat = {"name": string(data, p), "flags": flags}
         if flags:
@@ -54,12 +54,13 @@ def materials(data, textures):
     return result
 
 
-def read_layout(number):
-    path = LAYOUT / (number + ".bflyt")
+def read_layout(number, message=False):
+    folder = LAYOUT.parent / "xmenu_rotom_00" if message else LAYOUT
+    path = folder / (number + ".bflyt")
     blob = path.read_bytes()
-    common = (LAYOUT.parent / "xmenu_top_00" / path.name).read_bytes()
+    common = None if message else (LAYOUT.parent / "xmenu_top_00" / path.name).read_bytes()
     nodes, stack, groups, strings, sections = [], [], {}, [], {}
-    report = dict(file=number, sha256=hashlib.sha256(blob).hexdigest(), same_as_common=blob == common,
+    report = dict(file=number, sha256=hashlib.sha256(blob).hexdigest(), same_as_common=None if message else blob == common,
                   nodes=nodes, groups=groups, metadata_strings=strings, sections=sections)
     for tag, offset, d in read_sections(blob):
         sections[tag] = sections.get(tag, 0) + 1
@@ -81,12 +82,14 @@ def read_layout(number):
             values = [v.decode() for v in re.findall(rb"[A-Za-z][A-Za-z0-9_]{1,}\x00", d[8:])]
             if values:
                 strings.append((hex(offset), tag, [v.rstrip("\0") for v in values]))
-        elif tag in ("pan1", "pic1", "txt1", "wnd1", "prt1"):
+        elif tag in ("pan1", "pic1", "txt1", "wnd1", "prt1", "ali1"):
             x, y, z, rx, ry, rz, sx, sy, w, h = struct.unpack_from("<10f", d, 44)
             node = dict(name=string(d, 12), tag=tag, offset=hex(offset), parents=stack.copy(),
                         flags=d[8], anchor=hex(d[9]), alpha=d[10], xy=[x, y], z=z,
                         rotation=[rx, ry, rz], scale=[sx, sy], size=[w, h])
-            if tag == "prt1":
+            if tag == "ali1":
+                node.update(alignment_fields=struct.unpack_from("<IfI", d, 84))
+            elif tag == "prt1":
                 # These samples use a 40-byte override record. Do not infer a numeric filename.
                 overrides = struct.unpack_from("<I", d, 84)[0]
                 node.update(part=string(d, 96 + 40 * overrides), overrides=overrides)
@@ -103,9 +106,11 @@ def read_layout(number):
                             text=d[start:].decode("utf-16-le").split("\0")[0])
             elif tag == "wnd1":
                 center, frames = struct.unpack_from("<II", d, 104)
-                edge = struct.unpack_from("<I", d, frames)[0]
+                edges = struct.unpack_from(f"<{d[100]}I", d, frames)
+                indices = [struct.unpack_from("<H", d, edge)[0] for edge in edges]
                 node.update(center_material=struct.unpack_from("<H", d, center + 16)[0],
-                            edge_material=struct.unpack_from("<H", d, edge)[0])
+                            center_rgba=d[center:center+4].hex(), edge_material=indices[0],
+                            edge_materials=indices)
             nodes.append(node)
     if stack:
         raise ValueError("Unclosed pane hierarchy")
@@ -196,17 +201,63 @@ def measure(records):
                                 spans((a[880:998, 715:1215].min(2) > 244).any(1))])
 
 
+def measure_message(records):
+    """Check native screen coordinates for the message and its attached button."""
+    import numpy as np
+    from PIL import Image
+
+    panel, button = records
+    nodes = {n["name"]: n for n in panel["nodes"]}
+    notice = nodes["L_notice_00"]
+    if (notice["part"], notice["size"]) != (button["name"], button["part_size"]):
+        raise ValueError("Unexpected message button binding")
+
+    def bounds(name):
+        node = nodes[name]
+        chain = [nodes[key] for key in node["parents"]] + [node]
+        if any(n["anchor"] != "0x0" or n["rotation"] != [0, 0, 0] or
+               n["scale"] != [1, 1] for n in chain):
+            raise ValueError("Expected only center-relative translations")
+        x = panel["canvas"][0] / 2 + sum(n["xy"][0] for n in chain)
+        y = panel["canvas"][1] / 2 - sum(n["xy"][1] for n in chain)
+        w, h = node["size"]
+        return tuple(round(v) for v in (x-w/2, y-h/2, x+w/2, y+h/2))
+
+    for key in ("P_bg_00", "W_bg_00", "T_rotom_00", "L_notice_00"):
+        print(key, bounds(key))
+    for name in ("主菜单", "主菜单界面"):
+        with Image.open(REFERENCE / "screenshot" / (name + ".png")) as im:
+            if list(im.size) != panel["canvas"]:
+                raise ValueError("Expected native-size screenshot")
+            a = np.asarray(im.convert("RGB"))
+        print(name)
+        for key, threshold in (("T_rotom_00", 244), ("L_notice_00", 127)):
+            x, y, right, bottom = bounds(key)
+            white = a[y:bottom, x:right].min(axis=2) > threshold
+            rows = np.flatnonzero(white.any(axis=1))
+            for band in np.split(rows, np.flatnonzero(np.diff(rows) > 1) + 1):
+                if band.size:
+                    cols = np.flatnonzero(white[band].any(axis=0))
+                    print(key, "ink", int(cols[0])+x, int(band[0])+y,
+                          int(cols[-1])+x+1, int(band[-1])+y+1)
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument("--json", action="store_true", help="Print the full parsed records")
     modes.add_argument("--measure", action="store_true", help="Compare local PNGs (Pillow and NumPy)")
+    parser.add_argument("--message", action="store_true", help="Select the Rotom message and its button")
     args = parser.parse_args()
-    records = [read_layout(n) for n in FILES]
+    files = ("0012", "0005") if args.message else FILES
+    records = [read_layout(n, args.message) for n in files]
     if args.json:
         print(json.dumps(records, ensure_ascii=False, indent=2))
     elif args.measure:
-        measure(records)
+        if args.message:
+            measure_message(records)
+        else:
+            measure(records)
     else:
         for record in records:
             print_tree(record)
