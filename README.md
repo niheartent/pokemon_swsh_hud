@@ -1,6 +1,8 @@
 # pokemon_swsh_hud
 
-面向 SillyTavern 的宝可梦 HUD 项目，以弦九 HUD 的功能和《宝可梦 剑／盾》的界面与交互为参考。目前仅完成仓库初始化和本地资料整理。
+面向 SillyTavern 的宝可梦 HUD 项目，以弦九 HUD 的功能和《宝可梦 剑／盾》的界面与交互为参考。
+
+从 [项目总纲](docs/project-charter.md) 了解设计原则，按 [P0–P8 开发计划](docs/development-plan.md) 查看各阶段目标与验收条件。
 
 ## 项目目录
 
