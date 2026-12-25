@@ -45,6 +45,6 @@
 
 ## 落地顺序
 
-P4.1 已有功能与接口基线。P4.2 见[函数与调用分析](p4-internals.md)。P4.3 已定义[操作输入、结果、事件与失败恢复](p4-contracts.md)，逐项边界见[操作明细](p4-operations.md)。P4.4 制定版本差异和构建规则。P4.5 在无旧 UI 的环境验证最小核心。P4.6 在隔离酒馆验证两份聊天、回复切换、Phone Suite、世界书和版本回退。每一阶段保留未实测项。
+P4.1 已有功能与接口基线。P4.2 见[函数与调用分析](p4-internals.md)。P4.3 已定义[操作输入、结果、事件与失败恢复](p4-contracts.md)，逐项边界见[操作明细](p4-operations.md)。P4.4 已设计[构建规则与版本差异分析](p4-build.md)和[兼容验证、安装与回滚](p4-upgrade.md)。P4.5 在无旧 UI 的环境验证最小核心。P4.6 在隔离酒馆验证两份聊天、回复切换、Phone Suite、世界书和版本回退。每一阶段保留未实测项。
 
 建议后续按 upstream、adapters/xianjiu、src 下的 services、state、host、runtime、ui，以及 tools、tests、dist 分工。目录规划不代表已有实现。

@@ -14,6 +14,8 @@ P4 参见[弦九功能清单](docs/p4-features.md)和[接口映射、读写与�
 
 P4.3 参见[统一业务接口与操作契约](docs/p4-contracts.md)和[操作明细与验收场景](docs/p4-operations.md)。
 
+P4.4 参见[AST 适配规则与上游差异分析](docs/p4-build.md)和[兼容验证、安装与回滚](docs/p4-upgrade.md)。
+
 ## 项目目录
 
 | 路径 | 用途 |
