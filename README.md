@@ -12,6 +12,8 @@ P4 参见[弦九功能清单](docs/p4-features.md)和[接口映射、读写与�
 
 兼容方案见 [P4 架构决策](docs/p4-architecture.md)与 [P4.2 内部依赖分析](docs/p4-internals.md)。查询具体函数可从[分类索引](docs/p4-index.md)进入[逐函数调用表](docs/p4-calls.md)。
 
+P4.3 参见[统一业务接口与操作契约](docs/p4-contracts.md)和[操作明细与验收场景](docs/p4-operations.md)。
+
 ## 项目目录
 
 | 路径 | 用途 |
