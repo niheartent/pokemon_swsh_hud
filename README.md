@@ -4,6 +4,8 @@
 
 从 [项目总纲](docs/project-charter.md) 了解设计原则，按 [P0–P8 开发计划](docs/development-plan.md) 查看各阶段目标与验收条件。
 
+设计参考见 [P2 设计语言](docs/p2-design-language.md) 和 [横竖屏、缩放与同行示意](docs/p2-layout.md)。
+
 ## 项目目录
 
 | 路径 | 用途 |
