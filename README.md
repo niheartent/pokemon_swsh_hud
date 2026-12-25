@@ -8,6 +8,8 @@
 
 [P3 独立实验场](lab/index.html) 可在本地浏览器直接打开，运行方法与指标见[实验报告](docs/p3-layout-lab.md)。
 
+P4 参见[弦九功能清单](docs/p4-features.md)和[接口映射、读写与验收](docs/p4-api.md)。
+
 ## 项目目录
 
 | 路径 | 用途 |
