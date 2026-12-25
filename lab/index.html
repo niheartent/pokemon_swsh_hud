@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>同行 · HUD 布局实验场</title>
+<link rel="stylesheet" href="lab.css">
+<header><strong><b>◢</b> HUD 实验场</strong><small>P3　/　独立样本</small><button id="full">铺满窗口</button></header>
+<main>
+<aside>
+<h2>01　容器</h2>
+<div id="sizes"></div>
+<div class="group"><label>宽 <input id="w" type="number" min="320" max="2400" value="844"></label>
+<label>高 <input id="h" type="number" min="280" max="1600" value="390"></label></div>
+<div class="group"><button id="turn">↻ 旋转</button><button id="lock" aria-pressed="false">锁定比例</button><button id="reset">复位</button></div>
+<div class="group" id="modes"><button aria-pressed="true">自动</button><button>横向</button><button>竖向</button></div>
+<h2>02　显示倍率</h2>
+<label>界面 <input id="ui" type="range" min="75" max="150" step="5" value="100"><output></output></label>
+<label>文字 <input id="text" type="range" min="85" max="150" step="5" value="100"><output></output></label>
+<label>图标 <input id="icon" type="range" min="75" max="150" step="5" value="100"><output></output></label>
+<button id="normal">恢复默认倍率</button>
+<h2>03　渲染对照</h2>
+<select id="engine" aria-label="渲染方式"><option>DOM + CSS</option><option>Canvas 2D 列表</option><option>混合 · Canvas 背景</option></select>
+<p id="note"></p>
+</aside>
+<section>
+<div class="line"><strong>同行名单</strong><span id="readout"></span></div>
+<div id="stage">
+<div id="frame">
+<div id="hud" tabindex="0" aria-label="同行布局样本">
+<div id="planes"><i></i><i></i></div><canvas id="back"></canvas>
+<div id="content">
+<div id="intro">
+<div id="brand"><svg viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="21" fill="none" stroke="currentColor" stroke-width="4"/><path d="M10 29 20 15 26 24 31 19 39 31H10Z"/></svg>同行 <small id="count"></small></div>
+<input type="search" id="query" placeholder="搜索成员" aria-label="搜索成员" autocomplete="off">
+</div>
+<div id="list" tabindex="0" aria-label="成员列表"><div id="pad"></div></div>
+<div id="info" tabindex="0"><div id="art"></div><div><small id="code"></small><strong id="name"></strong><p id="bio"></p></div></div>
+</div>
+<footer><button id="open"><b>A</b> 查看</button><button id="return"><b>B</b> 返回</button></footer>
+</div>
+<button id="handle" aria-label="拖动调整窗口大小" title="拖动或用方向键调整">◢</button>
+</div></div>
+<div class="line"><span id="status" role="status"></span><span>1 : 1 · CSS px</span></div>
+<p>拖动右下角调节尺寸。点按或 ↑ ↓ 选择，Enter 查看，Esc 返回。样本超出时可平移查看，铺满后用左上角按钮退出。</p>
+</section>
+</main>
+<script src="lab.js"></script>
+</html>

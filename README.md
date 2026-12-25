@@ -6,6 +6,8 @@
 
 设计参考见 [P2 设计语言](docs/p2-design-language.md) 和 [横竖屏、缩放与同行示意](docs/p2-layout.md)。
 
+[P3 独立实验场](lab/index.html) 可在本地浏览器直接打开，运行方法与指标见[实验报告](docs/p3-layout-lab.md)。
+
 ## 项目目录
 
 | 路径 | 用途 |
