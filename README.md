@@ -16,7 +16,7 @@ P4.3 参见[统一业务接口与操作契约](docs/p4-contracts.md)和[操作�
 
 P4.4 参见[AST 适配规则与上游差异分析](docs/p4-build.md)和[兼容验证、安装与回滚](docs/p4-upgrade.md)。
 
-P4.5 见[无界面业务核心实验与弦九对齐判断](docs/p4-core-experiment.md)，含资料来源、运行方式、实测差异和验证范围。
+P4.5 见[首轮无界面业务核心实验](docs/p4-core-experiment.md)与[第二轮五个业务域、15 项操作和 34 个公开 API 对照](docs/p4-core-round2.md)，含资料来源、复跑方式及真实宿主待验项。
 
 ## 项目目录
 

@@ -4,6 +4,7 @@ import {createHash} from 'node:crypto'
 import {createRequire} from 'node:module'
 import assert from 'node:assert/strict'
 
+import {extensions,apiSource} from './core-extensions.mjs'
 const {parse} = createRequire(import.meta.url)('internal/deps/acorn/acorn/dist/acorn')
 const digest = '77f31f24a612c7e3c66eea5ac392e194ee150f4cf175fef9c1d70b3c0c1d5fa4'
 const raw = readFileSync(new URL('../upstream/pkm-hud.js',import.meta.url))
@@ -73,7 +74,12 @@ function event(owner,key,variable) {
 const speed=event('hudBindRootDelegation','data-bt-speed','bsp')
 const evo=event('render','data-evo-toggle','evt')
 const assign=(root,lhs)=>text(one(inside(root,'AssignmentExpression').filter(n=>text(n.left)===lhs),lhs))
+const commands=names('storePkm withdrawPkm equipPkm unequipPkmByCard discardBagItem createBox deleteBox moveBoxPkm deleteRel')
+const actions='W01:setActiveAura,W02:pickBagCat,W03:pickPhoneCase,W04:partner,W05:speed,W06:evolution,'+
+  commands.map((name,i)=>'C0'+(i+1)+':'+name).join(',')
 const common = () => [
+  ...defs('PKM_PT_KEYS'),
+  ...methods('parseAura auraRebuild inBattle btHasText btSideHasContent ptSplitRaw ptJoin ptStatsOf ptHasStats pkmIsPartnerName pkmPartnerEligible'),
   ...defs('DEFAULT_STAT PKM_REPO_RAW PKM_DATA_BASE PKM_DATA_REV PKM_DB PKM_DB_LOADING PKM_DB_CBS TYPE_LIST TYPE_COLORS TYPE_CN TYPE_CHART TYPE_ALIAS typeDataPromise PKM_ASSET_LOCKS_KEY PKM_BT_SPEEDS BAG_CATS BAG_CAT_KEYS ITEM_CAT_MAP'),
   ...methods(`cloneStat mergeStat loadFromText pkmHudClone chatKey
     hudPhoneIdentityCore hudPhoneAssetBridge hudPokemonId hudIsCloudStub hudAssetChatKey hudAssetLocks
@@ -88,8 +94,9 @@ const common = () => [
 function adaptAction(name) {
   const {send}=selectAction(body,name)
   const before=block(name).slice(0,block(name).indexOf(send))
+    .filter(n=>n.expression?.left?.name!=='activeBox')
   const asset=block(name).filter(n=>call(n,'hudRecordAssetMutation'))
-  assert.equal(asset.length,name==='storePkm'?1:0)
+  assert.equal(asset.length,['storePkm','withdrawPkm','moveBoxPkm'].includes(name)?1:0)
   // Preserve validations, original mutation, prompt and inverse closure.
   return source.slice(fn(name).start,fn(name).body.start+1)+before.map(text).join('\n')+
     text(send)+asset.map(text).join('\n')+'}'
@@ -108,7 +115,16 @@ function candidate() {
   return [
     source.slice(chart.start,paint.start)+source.slice(paint.end,chart.end),
     source.slice(cat.start,end.start)+'}',
-    adaptAction('discardBagItem'),adaptAction('storePkm'),
+    ...commands.map(adaptAction),
+    source.slice(fn('pickPhoneCase').start,one(block('pickPhoneCase').filter(n=>n.declarations?.some(nameIs('done'))),'phone done').start)+'}',
+    // Extract the aura checks through assignment. Same-slot selection has no UI work.
+    'function setActiveAura(n){'+block('setActiveAura').slice(0,
+      block('setActiveAura').findIndex(n=>n.expression?.left?.property?.name==='气场')+1)
+      .map(n=>n.test&&text(n.test)==='ap.active===n'?'if(ap.active===n)return;':text(n)).join('\n')+'}',
+    'function partner(card,dirs){const obj=getCardPkm(card);'+block('pkmPartnerSave')
+      .filter(n=>n.test?.argument?.callee?.name==='hudAssertPokemonMutable'||
+        n.declarations?.some(nameIs('v'))||n.expression?.left?.property?.name==='搭档倾向')
+      .map(text).join('\n')+'}',
     `function speed(_bsv){
       if(!PKM_BT_SPEEDS.includes(_bsv))throw Error('speed')
       ${assign(speed[1],'stat_data.环境')};
@@ -130,13 +146,19 @@ function candidate() {
       command={text,display,undo(){stat_data=originalWork;inverse()}}
     }
     function hudRecordAssetMutation(p,opt){asset={p,opt}}
-    function hudMsg(message){throw Error(message)}
-    return {resources,mergeStat,loadFromText,format,locked:hudPokemonLock,cloud:hudIsCloudStub,
+    let planning=false
+    function hudMsg(message){
+      if(planning)throw Error(message)
+      ports.signal('message')
+    }
+    return {resources,getPublic,mergeStat,loadFromText,format,locked:hudPokemonLock,cloud:hudIsCloudStub,identity:hudPokemonId,
+      eligible:p=>pkmPartnerEligible({species:p.名字,partner:p.搭档倾向}),
       plan(state,kind,args){
         stat_data=state
         command=asset=null
-        const actions={W02:pickBagCat,W05:speed,W06:evolution,C05:discardBagItem,C01:storePkm}
-        actions[kind](...args)
+        const actions={${actions}}
+        planning=true
+        try{actions[kind](...args)}finally{planning=false}
         return {command,asset}
       }
     }`
@@ -147,6 +169,11 @@ function candidate() {
 // The test harness provides inert UI endpoints for this control only.
 function control(){
   return [
+    ...methods('setActiveAura pickPhoneCase pkmPartnerSave pkmPartnerObjOf withdrawPkm equipPkm unequipPkmByCard createBox deleteBox moveBoxPkm deleteRel'),
+    `function partner(card,dirs){
+      const attrs={'data-pt-slot':card.slot,'data-pt-box':card.boxName,'data-pt-where':card.where,'data-pt-dir':dirs.join(',')}
+      return pkmPartnerSave({getAttribute:key=>attrs[key]},card)
+    }`,
     ...methods(`ensureTypeData loadFromMvu loadStatDataLight loadStatData hudComputeStateFingerprint
       hudRebuildLocationIndex hudMarkStateDirty pkmHudMvuTarget pkmHudPersistStatData
       hudRecordAssetMutation pickBagCat discardBagItem storePkm hudSend hudRefreshInjection
@@ -162,19 +189,21 @@ function control(){
       const e={target:{closest:()=>true},stopPropagation(){},preventDefault(){}},overlay=null
       ${evo.map(text).join('\n')}
     }
-    return {resources,read:()=>pkmHudClone(stat_data),pending:()=>hudPendingActions,
+    return {resources,api:getPublic(),read:()=>pkmHudClone(stat_data),pending:()=>hudPendingActions,
       async run(kind,args){
-        const actions={W02:pickBagCat,W05:speed,W06:evolution,C05:discardBagItem,C01:storePkm,undo:hudRemoveAction}
+        const actions={${actions},undo:hudRemoveAction}
         actions[kind](...args)
         return __pkmHudPersistQueue
       }}`
   ]
 }
 export function build(controlOnly=false) {
-  const code='(function(){\n'+[...common(),...(controlOnly?control():candidate())].join('\n')+'\n})()'
+  const code='(function(){\n'+[...common(),...extensions({fn,defs,methods,inside,text,source,body},controlOnly),...apiSource({body,inside,defs,methods,text},controlOnly),...(controlOnly?control():candidate())].join('\n')+'\n})()'
   const parsed=tree(code)
   if(!controlOnly) {
-    const banned=names('document overlay pageOverlay render resizeFrame pkmHudRenderCurrent createElement innerHTML querySelector querySelectorAll setExtensionPrompt replaceMvuData postMessage eval Function')
+    const bridge=one(inside(parsed,'FunctionDeclaration').filter(nameIs('pkmHudRenderCurrent')),'refresh bridge')
+    assert.equal(code.slice(bridge.start,bridge.end),"function pkmHudRenderCurrent(){return ports.signal('refresh')}")
+    const banned=names('document overlay pageOverlay render resizeFrame createElement innerHTML querySelector querySelectorAll setExtensionPrompt replaceMvuData postMessage eval Function')
     for(const n of inside(parsed,'Identifier'))assert.ok(!banned.includes(n.name),'unexpected endpoint '+n.name)
   }
   return code

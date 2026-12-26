@@ -11,7 +11,7 @@ console.log('PASS AST formatting, scoped shadow, duplicate target, extra save an
 const compiled=build(),reference=build(true)
 assert.equal(build(),compiled)
 console.log('deterministic core',Buffer.byteLength(compiled),createHash('sha256').update(compiled).digest('hex'))
-const files={}
+export const files={}
 for(const [name,hash] of Object.entries({
   types:'1b88188e7bcf2da2aaef75c1ebc8f9b203a4420e292eab15a8afddd003537213',
   moves:'eaafddbd04f88b17429e0b9d71e165835b6e0406d5e6ecd3d5d19ca11f282697',
@@ -28,8 +28,8 @@ const fixture={external:{untouched:42},stat_data:{
 }}
 const card={where:'team',slot:'1'}
 const noop=()=>{}
-const contexts=[]
-function lab(original=false,db=clone(fixture)){
+export const contexts=[]
+export function lab(original=false,db=clone(fixture)){
   const binding={chatId:'实验_A',message:7,swipe:0,epoch:1}
   const log=[],cache=new Map(),assets=[],requests=[]
   let slot=''
@@ -74,10 +74,28 @@ function lab(original=false,db=clone(fixture)){
     host.publish(text)
   }}
   const localStorage={getItem:k=>cache.get(k)??null,setItem:(k,v)=>cache.set(k,v)}
-  const WIN={localStorage,SillyTavern:{getContext:()=>st}}
-  const globals={WIN,window:WIN,localStorage,lsGet:(k,d)=>cache.get(k)??d,lsSet:(k,v)=>cache.set(k,v),
+  const WIN={localStorage,SillyTavern:{getContext:()=>st},images:new Map(),errors:[]}
+  host.events=[]
+  // Minimal asynchronous IDB transaction double. No browser storage or DOM.
+  WIN.crypto=globalThis.crypto
+  WIN.setTimeout=()=>0
+  WIN.clearTimeout=noop
+  WIN.imageStore={transaction(){
+    return {objectStore(){
+      return {
+        put:record=>{WIN.images.set('pkidb://'+record.id,record);queueMicrotask(()=>this.oncomplete())},
+        get:id=>{
+          const req={result:WIN.images.get('pkidb://'+id)}
+          queueMicrotask(()=>req.onsuccess())
+          return req
+        }
+      }
+    }}
+  }}
+  WIN.__PokemonPhoneSuite={pokemonAssets:{recordMutation:(p,opt)=>host.notify({p,opt})}}
+  const globals={WIN,window:WIN,Blob,atob,URL:{createObjectURL:blob=>'blob:test-'+blob.size},localStorage,lsGet:(k,d)=>cache.get(k)??d,lsSet:(k,v)=>cache.set(k,v),
     hudFetch:async url=>{
-      const name=url.split('/').pop()
+      const name=url.slice('https://raw.githubusercontent.com/xianjiu0926/Pokemon/main/'.length)
       assert.equal(url,'https://raw.githubusercontent.com/xianjiu0926/Pokemon/main/'+name)
       requests.push(name)
       return {ok:!!files[name]&&!host.offline,json:async()=>clone(files[name])}
@@ -93,9 +111,9 @@ function lab(original=false,db=clone(fixture)){
       return host.write(binding,n)
     }}
     WIN.__PokemonPhoneSuite={pokemonAssets:{recordMutation:(p,opt)=>host.notify({p,opt})}}
-    WIN.document={querySelectorAll:()=>[{getAttribute:()=>7}],querySelector:()=>({value:host.text}),createElement:forbid}
+    WIN.document={querySelectorAll:k=>k==='.mes'?[{getAttribute:()=>7}]:[],querySelector:k=>k==='.statusbar-data-source'?{value:host.text}:null,createElement:forbid}
     Object.assign(globals,{document:WIN.document,overlay:{classList:{remove:noop}},pageOverlay:null,
-      clearBack:noop,render:noop,resizeFrame:noop,pkmHudRenderCurrent:noop,hudMsg:noop,
+      curPkm:null,refreshOpenMapPageIfNeeded:noop,refreshBagLists:noop,refreshRelViews:noop,clearBack:noop,openPage:noop,currentPageKey:null,pkmPartnerBackDetail:noop,render:noop,resizeFrame:noop,pkmPartnerDotsRefresh:noop,hudMsg:noop,
       hudDiagInc:noop,hudDiagError:noop,hudDiagEvent:noop,hudScope:{setTimeout:noop,clearTimeout:noop}})
   }else{
     for(const obj of [WIN,globals])Object.defineProperty(obj,'document',{get:forbid})
@@ -103,7 +121,7 @@ function lab(original=false,db=clone(fixture)){
   const engine=runInNewContext(original?reference:compiled,globals,{timeout:2000,codeGeneration:{strings:false,wasm:false}})
   const core=original?engine:startCore(engine,host)
   contexts.push(()=>assert.equal(dom,0))
-  return {host,core,log,cache,assets,requests,binding}
+  return {host,core,log,cache,assets,requests,binding,WIN}
 }
 const ref=lab(true),test=lab()
 const snap=()=>test.core.snapshot()
